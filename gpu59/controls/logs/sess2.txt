@@ -1,0 +1,36 @@
+locked
+== n=41
+root items 80383 (root nodes 283)
+FINISHED wall 12.5 s gpu 12.1 s dispatches 407 nodes(this run) 52132591 = 4.303e+06 nodes/s (gpu time), 4.158e+06 nodes/s (wall)
+items done 80383 (dead 23782) split 0, nodes in finished items (all runs) 52132591, solutions this run 1
+hist 1 56601
+hist 2 5918592
+hist 3 30000238
+hist 4 14744667
+hist 5 1409716
+hist 6 2773
+hist 7 1
+hist 8 1
+hist 9 1
+hist 10 1
+== n=43
+root items 297 (root nodes 101)
+FINISHED wall 41.5 s gpu 37.7 s dispatches 1259 nodes(this run) 72653733 = 1.925e+06 nodes/s (gpu time), 1.751e+06 nodes/s (wall)
+items done 148530 (dead 51742) split 141, nodes in finished items (all runs) 72653733, solutions this run 2
+hist 1 297
+hist 2 175699
+hist 3 14701706
+hist 4 46257822
+hist 5 11302312
+hist 6 215885
+hist 7 4
+hist 8 3
+hist 9 2
+hist 10 2
+hist 11 1
+== n=59 sample journal
+STOPPED wall 90.0 s gpu 87.5 s dispatches 2918 nodes(this run) 392935675 = 4.489e+06 nodes/s (gpu time), 4.365e+06 nodes/s (wall)
+items done 77 (dead 77) split 0, nodes in finished items (all runs) 0, solutions this run 0
+== NSLOT 1408
+STOPPED wall 40.0 s gpu 31.8 s dispatches 1057 nodes(this run) 132317751 = 4.165e+06 nodes/s (gpu time), 3.306e+06 nodes/s (wall)
+released

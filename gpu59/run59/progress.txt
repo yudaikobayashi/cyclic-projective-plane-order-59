@@ -1,0 +1,1 @@
+wall 133337 s gpu 63439 s nodes(run) 282466322345 rate 4.453e+06/s(gpu) queue 0 buf 120550/6407 active 2 done 2882911 split 875 dead 695896 doneNodes 455896213861 sols 0 budget 860

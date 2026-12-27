@@ -1,0 +1,20 @@
+locked
+v=3541 q=59 d=60 orbits=1181 nW=1180 mods=0 init cands 1181 forced orbits 1 outer 1179
+root items 370855 (root nodes 586)
+queue 1497 items
+GPU: NVIDIA GeForce RTX 4070 Ti SUPER
+slots 704 x 520 KB, ctl 38.8 MB
+STOPPED wall 270.0 s gpu 253.4 s dispatches 8444 nodes(this run) 926797661 = 3.657e+06 nodes/s (gpu time), 3.432e+06 nodes/s (wall)
+items done 225199 (dead 69036) split 130, nodes in finished items (all runs) 621715606, solutions this run 0
+hist 1 1154
+hist 2 495197
+hist 3 54855742
+hist 4 421234298
+hist 5 376860883
+hist 6 72888078
+hist 7 462008
+hist 8 301
+released
+items 632998 (roots 370855), recorded 225329, missing 407669, splits 130, incomplete lines 0
+nodes: root 586 + items 621715606 = 621716192
+NOT COMPLETE

@@ -1,0 +1,13 @@
+locked
+STOPPED wall 50.0 s gpu 42.8 s dispatches 1427 nodes(this run) 188806451 = 4.414e+06 nodes/s (gpu time), 3.775e+06 nodes/s (wall)
+items done 363961 (dead 123610) split 1305, nodes in finished items (all runs) 187237322, solutions this run 0
+2219707 children; picked depths [(2, 163), (3, 103), (4, 33), (5, 1)]
+FINISHED wall 19.8 s gpu 17.3 s dispatches 580 nodes(this run) 557167 = 3.215e+04 nodes/s (gpu time), 2.811e+04 nodes/s (wall)
+items done 300 (dead 87) split 0, nodes in finished items (all runs) 557167, solutions this run 0
+hist 2 125
+hist 3 19729
+hist 4 227150
+hist 5 255377
+hist 6 54583
+hist 7 203
+released

@@ -1,0 +1,37 @@
+locked
+-- run 1
+root items 95 (root nodes 33)
+STOPPED wall 0.1 s gpu 0.1 s dispatches 6 nodes(this run) 165890 = 1.787e+06 nodes/s (gpu time), 1.373e+06 nodes/s (wall)
+items done 17564 (dead 6390) split 164, nodes in finished items (all runs) 157850, solutions this run 1
+-- run 2
+root items 95 (root nodes 33)
+journal: 17564 done (6390 dead), 164 split, nodes in done items 157850, items now 54917
+STOPPED wall 0.2 s gpu 0.1 s dispatches 7 nodes(this run) 282528 = 2.283e+06 nodes/s (gpu time), 1.845e+06 nodes/s (wall)
+items done 42299 (dead 15198) split 444, nodes in finished items (all runs) 432131, solutions this run 0
+-- run 3
+root items 95 (root nodes 33)
+journal: 42299 done (15198 dead), 444 split, nodes in done items 432131, items now 91707
+STOPPED wall 0.1 s gpu 0.1 s dispatches 6 nodes(this run) 105977 = 1.004e+06 nodes/s (gpu time), 7.294e+05 nodes/s (wall)
+items done 107703 (dead 49591) split 566, nodes in finished items (all runs) 538065, solutions this run 0
+-- run 4
+root items 95 (root nodes 33)
+journal: 107703 done (49591 dead), 566 split, nodes in done items 538065, items now 112334
+FINISHED wall 0.0 s gpu 0.0 s dispatches 2 nodes(this run) 3129 = 4.514e+05 nodes/s (gpu time), 2.650e+05 nodes/s (wall)
+items done 111768 (dead 51805) split 566, nodes in finished items (all runs) 541194, solutions this run 0
+-- run 5
+root items 95 (root nodes 33)
+journal: 111768 done (51805 dead), 566 split, nodes in done items 541194, items now 112334
+nothing to do
+-- run 6
+root items 95 (root nodes 33)
+journal: 111768 done (51805 dead), 566 split, nodes in done items 541194, items now 112334
+nothing to do
+items 112334 (roots 95), recorded 112334, missing 0, splits 566, incomplete lines 0
+nodes: root 33 + items 541194 = 541227
+COMPLETE
+v=1407 n=37: 1 distinct solutions, 1 equivalence class(es); solutions per class: [1]
+Singer set from x^3+0x^2+1x+3: all solutions equivalent to Singer: True; classes equal to Singer: [True]
+== DUTY 0.5 n=59
+root items 370855 (root nodes 586)
+STOPPED wall 100.1 s gpu 48.3 s dispatches 1610 nodes(this run) 218503527 = 4.527e+06 nodes/s (gpu time), 2.184e+06 nodes/s (wall)
+released

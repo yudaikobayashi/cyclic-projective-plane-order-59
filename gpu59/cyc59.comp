@@ -1,0 +1,408 @@
+#version 450
+// cyc59.comp : GPU port of the search in ../cyc.cpp (same nodes, same MRV class, same option set).
+// One workgroup = one subgroup of 32 lanes = one DFS ("slot"). The DFS state lives in the slot's global memory,
+// so a slot simply continues in the next dispatch when its node budget runs out.
+// Candidate filtering is incremental (child candidates = parent candidates valid after adding the new orbit);
+// the conditions are the same as sideOK + newClasses in cyc.cpp (see notes.md, Section 3, for the argument).
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+layout(local_size_x = 32) in;
+#ifndef MAXM
+#define MAXM 1184
+#endif
+#ifndef MAXV
+#define MAXV 3552
+#endif
+const uint MAXWM = (MAXM + 31) / 32;
+const uint MAXWV = (MAXV + 31) / 32;
+const uint MAXMODTOT = 64u;
+const uint MAXS = 32u;
+const uint MAXDEL = 96u;
+const uint ITEMW = 36u;          // minId, depth, nS, id, S[32]
+const uint NONE = 0xFFFFFFFFu;
+const uint H_STATUS = 0u, H_L = 1u, H_ID = 2u, H_DEPTH0 = 3u, H_MINID = 4u, H_NLO = 5u, H_NHI = 6u, H_SORB = 16u, H_LV = 48u;
+const uint V_NCAND = 0u, V_NOPT = 1u, V_CUR = 2u, V_BEST = 3u, V_ELEMS = 4u, V_NS = 5u, V_MOD = 8u;
+const uint C_ITEM = 0u, C_DONE = 1u, C_CHILD = 2u, C_SOL = 3u, C_ERR = 4u, C_ERRINFO = 5u, C_ACTIVE = 6u, C_HIST = 8u, C_DONEREC = 72u;
+
+layout(std430, binding = 0) readonly buffer B0 { uint orbT[]; };
+layout(std430, binding = 1) readonly buffer B1 { uint mqT[]; };
+layout(std430, binding = 2) readonly buffer B2 { uint oinfo[]; };   // rep[M], osz[M], widx[M]
+layout(std430, binding = 3) readonly buffer B3 { uint pcT[]; };     // 4 words per (X,Y): pcn (255 = undefined), 6 classes x 16 bit
+layout(std430, binding = 4) readonly buffer B4 { uint rtT[]; };
+layout(std430, binding = 5) readonly buffer B5 { uint modT[]; };    // nmods; per mod: r, nvec, vecOff, cntOff
+layout(std430, binding = 6) readonly buffer B6 { uint initC[]; };   // n, list
+layout(std430, binding = 7) readonly buffer B7 { uint items[]; };
+layout(std430, binding = 8) coherent buffer B8 { uint slots[]; };
+layout(std430, binding = 9) coherent buffer B9 { uint ctl[]; };
+layout(push_constant) uniform PC { uint v, q, M, d, nW, useRatio, nForced, nItems, budget, itemBudget, optCap, LV, slotW, lvW, WV, WM, modTot, doneCap, childCap, solCap; } pc;
+
+shared uint sCnt[(MAXM + 1) / 2];
+shared uint sBx[32 * MAXWM];
+shared uint sCovEl[MAXWV];
+shared uint sCovCls[MAXWM];
+shared uint sDm[MAXWV];
+shared uint sCandBits[MAXWM];
+shared uint sDel[MAXDEL];
+shared uint sSorb[MAXS];
+shared uint sModcnt[MAXMODTOT];
+
+uint lane, slotBase, V, M;
+uint gNDel, gNS, gElems; int gMinId;
+uint oCovEl, oCovCls, oDm, oCand, oOpt;
+uint itemId, depth0, nLo, nHi;
+
+uint rep(uint X) { return oinfo[X]; }
+uint osz(uint X) { return oinfo[M + X]; }
+uint widx(uint X) { return oinfo[2u * M + X]; }
+uint mq(uint e) { return mqT[e]; }
+uint orb(uint e) { return orbT[e]; }
+uint subm(uint a, uint b) { return a >= b ? a - b : a + V - b; }
+uint addm(uint a, uint b) { uint s = a + b; return s >= V ? s - V : s; }
+bool covElB(uint e) { return ((sCovEl[e >> 5] >> (e & 31u)) & 1u) != 0u; }
+bool covClsB(uint c) { return ((sCovCls[c >> 5] >> (c & 31u)) & 1u) != 0u; }
+bool dmB(uint e) { return ((sDm[e >> 5] >> (e & 31u)) & 1u) != 0u; }
+bool candB(uint X) { return ((sCandBits[X >> 5] >> (X & 31u)) & 1u) != 0u; }
+uint lvBase(uint l) { return slotBase + H_LV + l * pc.lvW; }
+void sync() { memoryBarrierShared(); memoryBarrierBuffer(); barrier(); }
+void err(uint code, uint info) { if (lane == 0u) { atomicOr(ctl[C_ERR], code); ctl[C_ERRINFO] = info; } }
+bool inT(uint w, uint x, uint x1, uint x2) { return dmB(w) || w == x || w == x1 || w == x2; }
+
+void markClass(uint e) {
+  uint c = orb(e); atomicOr(sCovCls[c >> 5], 1u << (c & 31u));
+  uint g = e; for (uint k = 0u; k < 3u; k++) { atomicOr(sCovEl[g >> 5], 1u << (g & 31u)); g = mq(g); }
+}
+
+// image-vector constraints (sideOK, "mods"), with the child's counts in sModcnt
+bool modOK(uint X) {
+  uint nm = modT[0];
+  if (nm == 0u) return true;
+  uint x0 = rep(X), xs = osz(X); uint x1 = x0, x2 = x0; if (xs == 3u) { x1 = mq(x0); x2 = mq(x1); }
+  for (uint m = 0u; m < nm; m++) {
+    uint r = modT[1u + 4u * m], nv = modT[2u + 4u * m], vo = modT[3u + 4u * m], co = modT[4u + 4u * m];
+    uint i0 = x0 % r, i1 = x1 % r, i2 = x2 % r;
+    uint m0 = 1u, m1 = 0u, m2 = 0u;
+    if (xs == 3u) { m0 = 1u + uint(i1 == i0) + uint(i2 == i0); m1 = 1u + uint(i0 == i1) + uint(i2 == i1); m2 = 1u + uint(i0 == i2) + uint(i1 == i2); }
+    bool any = false;
+    for (uint a = 0u; a < nv && !any; a++) {
+      uint ab = vo + a * r; bool ok = true;
+      if (sModcnt[co + i0] + m0 > modT[ab + i0]) ok = false;
+      if (xs == 3u) { if (sModcnt[co + i1] + m1 > modT[ab + i1]) ok = false; if (sModcnt[co + i2] + m2 > modT[ab + i2]) ok = false; }
+      if (ok) for (uint i = 0u; i < r; i++) if (sModcnt[co + i] > modT[ab + i]) { ok = false; break; }
+      if (ok) any = true;
+    }
+    if (!any) return false;
+  }
+  return true;
+}
+
+// X valid w.r.t. S+{Z}, given X valid w.r.t. S. Shared state: covEl/covCls/elems/modcnt = after Z, Dm/Del = before Z.
+bool testCand(uint X, uint Z) {
+  uint xs = osz(X);
+  if (gElems + xs > pc.d) return false;
+  if (!modOK(X)) return false;
+  if (pc.useRatio != 0u && gMinId >= 0) {
+    uint a = widx(X), b = widx(Z);
+    if (a != NONE && b != NONE) { uint mi = uint(gMinId); if (rtT[a * pc.nW + b] < mi || rtT[b * pc.nW + a] < mi) return false; }
+  }
+  if ((pcT[(X * M + Z) * 4u] & 255u) == 255u) return false;
+  uint x = rep(X); uint x1 = x, x2 = x; if (xs == 3u) { x1 = mq(x); x2 = mq(x1); }
+  // old classes of X must not be newly covered
+  for (uint t = 0u; t < gNDel; t++) if (covElB(subm(x, sDel[t]))) return false;
+  if (xs == 3u) { if (covElB(subm(x, x1)) || covElB(subm(x, x2))) return false; }
+  // the classes between X and Z: uncovered, and not already classes of X
+  uint zz = rep(Z); uint zs = osz(Z);
+  for (uint k = 0u; k < zs; k++) {
+    uint e = subm(x, zz); if (covElB(e)) return false;
+    uint g = e;
+    for (uint m = 0u; m < 3u; m++) {
+      if (m > 0u) { if (inT(subm(x, g), x, x1, x2)) return false; }
+      if (inT(addm(x, g), x, x1, x2)) return false;
+      g = mq(g);
+    }
+    zz = mq(zz);
+  }
+  return true;
+}
+
+// add orbit Z (valid w.r.t. current S) and filter candidates src -> dst (dst may equal src). Returns the new count.
+uint addOrbit(uint Z, uint srcOff, uint nsrc, uint dstOff) {
+  uint z = rep(Z), zs = osz(Z);
+  uint zq = mq(z), zq2 = mq(zq);
+  uint ny = gNDel + (zs == 3u ? 2u : 0u);
+  for (uint t = lane; t < ny; t += 32u) {
+    uint y = t < gNDel ? sDel[t] : (t == gNDel ? zq : zq2);
+    uint e = subm(z, y); markClass(e); markClass(V - e);
+  }
+  for (uint w = lane; w < pc.WM; w += 32u) sCandBits[w] = 0u;
+  if (lane == 0u) {
+    uint nm = modT[0]; uint zz = z;
+    for (uint k = 0u; k < zs; k++) { for (uint m = 0u; m < nm; m++) { uint r = modT[1u + 4u * m], co = modT[4u + 4u * m]; sModcnt[co + zz % r] += 1u; } zz = mq(zz); }
+  }
+  gElems += zs;
+  sync();
+  uint outN = 0u;
+  for (uint base = 0u; base < nsrc; base += 32u) {
+    uint i = base + lane; uint X = 0u; bool ok = false;
+    if (i < nsrc) { X = slots[srcOff + i]; ok = (X != Z) && testCand(X, Z); }
+    uvec4 bal = subgroupBallot(ok);
+    uint pos = subgroupBallotExclusiveBitCount(bal);
+    if (ok) { slots[dstOff + outN + pos] = X; atomicOr(sCandBits[X >> 5], 1u << (X & 31u)); }
+    outN += subgroupBallotBitCount(bal);
+  }
+  sync();
+  if (lane == 0u) {
+    uint zz = z;
+    for (uint k = 0u; k < zs; k++) { sDm[zz >> 5] |= 1u << (zz & 31u); sDel[gNDel + k] = zz; zz = mq(zz); }
+    sSorb[gNS] = Z; slots[slotBase + H_SORB + gNS] = Z;
+  }
+  gNDel += zs; gNS += 1u;
+  sync();
+  return outN;
+}
+
+uint ratioFilter(uint off, uint n) {
+  for (uint w = lane; w < pc.WM; w += 32u) sCandBits[w] = 0u;
+  sync();
+  uint outN = 0u; uint mi = uint(gMinId);
+  for (uint base = 0u; base < n; base += 32u) {
+    uint i = base + lane; uint X = 0u; bool ok = false;
+    if (i < n) {
+      X = slots[off + i]; ok = true; uint a = widx(X);
+      if (a != NONE) for (uint s = 0u; s < gNS; s++) { uint b = widx(sSorb[s]); if (b != NONE && (rtT[a * pc.nW + b] < mi || rtT[b * pc.nW + a] < mi)) ok = false; }
+    }
+    uvec4 bal = subgroupBallot(ok);
+    uint pos = subgroupBallotExclusiveBitCount(bal);
+    if (ok) { slots[off + outN + pos] = X; atomicOr(sCandBits[X >> 5], 1u << (X & 31u)); }
+    outN += subgroupBallotBitCount(bal);
+  }
+  sync();
+  return outN;
+}
+
+void loadLevel(uint l) {
+  uint b = lvBase(l);
+  for (uint i = lane; i < pc.WV; i += 32u) { sCovEl[i] = slots[b + oCovEl + i]; sDm[i] = slots[b + oDm + i]; }
+  for (uint i = lane; i < pc.WM; i += 32u) sCovCls[i] = slots[b + oCovCls + i];
+  for (uint i = lane; i < pc.modTot; i += 32u) sModcnt[i] = slots[b + V_MOD + i];
+  gElems = slots[b + V_ELEMS]; gNS = slots[b + V_NS];
+  uint Zs = lane < gNS ? slots[slotBase + H_SORB + lane] : 0u;
+  uint sz = lane < gNS ? osz(Zs) : 0u;
+  uint off = subgroupExclusiveAdd(sz); gNDel = subgroupAdd(sz);
+  if (lane < gNS) { sSorb[lane] = Zs; uint zz = rep(Zs); for (uint k = 0u; k < sz; k++) { sDel[off + k] = zz; zz = mq(zz); } }
+  sync();
+}
+void storeLevel(uint l, uint ncand) {
+  uint b = lvBase(l);
+  for (uint i = lane; i < pc.WV; i += 32u) { slots[b + oCovEl + i] = sCovEl[i]; slots[b + oDm + i] = sDm[i]; }
+  for (uint i = lane; i < pc.WM; i += 32u) slots[b + oCovCls + i] = sCovCls[i];
+  for (uint i = lane; i < pc.modTot; i += 32u) slots[b + V_MOD + i] = sModcnt[i];
+  slots[b + V_ELEMS] = gElems; slots[b + V_NS] = gNS; slots[b + V_NCAND] = ncand;
+  sync();
+}
+
+// MRV as chooseAndOptions in cyc.cpp: count, for each class, single candidates and compatible candidate pairs covering it.
+int mrv(uint candOff, uint n) {
+  uint nw = (M + 1u) >> 1;
+  for (uint i = lane; i < nw; i += 32u) sCnt[i] = 0u;
+  sync();
+  uint room0 = pc.d - gElems;
+  uint bx = lane * MAXWM;
+  for (uint base = 0u; base < n; base += 32u) {
+    uint i = base + lane;
+    if (i < n) {
+      for (uint w = 0u; w < pc.WM; w++) sBx[bx + w] = 0u;
+      uint X = slots[candOff + i]; uint x = rep(X), xs = osz(X);
+      uint ny = xs == 3u ? gNDel + 1u : gNS; uint xq = mq(x);
+      for (uint t = 0u; t < ny; t++) {
+        uint y = xs == 3u ? (t < gNDel ? sDel[t] : xq) : rep(sSorb[t]);
+        uint e = subm(x, y); uint c = orb(e), c2 = orb(V - e);
+        sBx[bx + (c >> 5)] |= 1u << (c & 31u); sBx[bx + (c2 >> 5)] |= 1u << (c2 & 31u);
+        atomicAdd(sCnt[c >> 1], 1u << ((c & 1u) << 4)); atomicAdd(sCnt[c2 >> 1], 1u << ((c2 & 1u) << 4));
+      }
+      uint room = room0 - xs;
+      uint rowBase = X * M;
+      for (uint j = i + 1u; j < n; j++) {
+        uint Y = slots[candOff + j];
+        if (osz(Y) > room) continue;
+        uint p = (rowBase + Y) * 4u; uint k = pcT[p] & 255u; if (k == 255u) continue;
+        uint w1 = pcT[p + 1u], w2 = pcT[p + 2u], w3 = pcT[p + 3u];
+        bool ok = true;
+        for (uint t = 0u; t < k; t++) {
+          uint ww = t < 2u ? w1 : (t < 4u ? w2 : w3); uint c = (ww >> ((t & 1u) << 4)) & 0xFFFFu;
+          if (covClsB(c) || ((sBx[bx + (c >> 5)] >> (c & 31u)) & 1u) != 0u) { ok = false; break; }
+        }
+        if (ok) for (uint t = 0u; t < k; t++) {
+          uint ww = t < 2u ? w1 : (t < 4u ? w2 : w3); uint c = (ww >> ((t & 1u) << 4)) & 0xFFFFu;
+          atomicAdd(sCnt[c >> 1], 1u << ((c & 1u) << 4));
+        }
+      }
+    }
+  }
+  sync();
+  uint bestKey = NONE;
+  for (uint c = 1u + lane; c < M; c += 32u) if (!covClsB(c)) { uint cv = (sCnt[c >> 1] >> ((c & 1u) << 4)) & 0xFFFFu; bestKey = min(bestKey, (cv << 16) | c); }
+  bestKey = subgroupMin(bestKey);
+  if (bestKey == NONE) return -2;
+  if ((bestKey >> 16) == 0u) return -1;
+  return int(bestKey & 0xFFFFu);
+}
+
+uint genOpts(uint candOff, uint n, uint best, uint optOff) {
+  uint g0 = rep(best); uint g1 = mq(g0), g2 = mq(g1);
+  uint cntO = 0u;
+  for (uint base = 0u; base < n; base += 32u) {
+    uint i = base + lane; bool ok = false; uint X = 0u;
+    if (i < n) {
+      X = slots[candOff + i]; uint x = rep(X), xs = osz(X); uint x1 = x, x2 = x; if (xs == 3u) { x1 = mq(x); x2 = mq(x1); }
+      ok = inT(subm(x, g0), x, x1, x2) || inT(addm(x, g0), x, x1, x2) || inT(subm(x, g1), x, x1, x2) || inT(addm(x, g1), x, x1, x2)
+        || inT(subm(x, g2), x, x1, x2) || inT(addm(x, g2), x, x1, x2);
+    }
+    uvec4 bal = subgroupBallot(ok); uint pos = subgroupBallotExclusiveBitCount(bal);
+    if (ok && cntO + pos < pc.optCap) slots[optOff + cntO + pos] = X | 0xFFFF0000u;
+    cntO += subgroupBallotBitCount(bal);
+  }
+  uint n3 = n * 3u;
+  for (uint base = 0u; base < n3; base += 32u) {
+    uint t = base + lane; bool ok = false; uint pk = 0u;
+    if (t < n3) {
+      uint i = t / 3u, kk = t - i * 3u; uint B = slots[candOff + i];
+      if (kk < osz(B)) {
+        uint bb = rep(B); if (kk >= 1u) bb = mq(bb); if (kk == 2u) bb = mq(bb);
+        uint A = orb(addm(bb, g0));
+        if (A != B && candB(A) && (pcT[(A * M + B) * 4u] & 255u) != 255u) { ok = true; pk = A < B ? (A | (B << 16)) : (B | (A << 16)); }
+      }
+    }
+    uvec4 bal = subgroupBallot(ok); uint pos = subgroupBallotExclusiveBitCount(bal);
+    if (ok && cntO + pos < pc.optCap) slots[optOff + cntO + pos] = pk;
+    cntO += subgroupBallotBitCount(bal);
+  }
+  if (cntO > pc.optCap) { err(2u, cntO); cntO = pc.optCap; }
+  sync();
+  return cntO;
+}
+
+void writeSol() {
+  if (lane == 0u) {
+    uint p = atomicAdd(ctl[C_SOL], 1u);
+    if (p < pc.solCap) {
+      uint o = C_DONEREC + pc.doneCap * 4u + pc.childCap * ITEMW + p * (MAXS + 2u);
+      ctl[o] = itemId; ctl[o + 1u] = gNS; for (uint s = 0u; s < gNS; s++) ctl[o + 2u + s] = sSorb[s];
+    } else atomicOr(ctl[C_ERR], 32u);
+  }
+}
+void writeDone(uint kind) {
+  if (lane == 0u) {
+    uint p = atomicAdd(ctl[C_DONE], 1u);
+    if (p < pc.doneCap) { uint o = C_DONEREC + p * 4u; ctl[o] = itemId; ctl[o + 1u] = nLo; ctl[o + 2u] = nHi; ctl[o + 3u] = kind; }
+    else atomicOr(ctl[C_ERR], 64u);
+  }
+}
+
+uint visitNode(uint l, uint ncand) {
+  nLo++; if (nLo == 0u) nHi++;
+  if (lane == 0u) atomicAdd(ctl[C_HIST + min(depth0 + l, 63u)], 1u);
+  uint b = lvBase(l); uint nopt = 0u; uint best = NONE;
+  if (gElems == pc.d) writeSol();
+  else if (ncand > 0u) { int bs = mrv(b + oCand, ncand); if (bs >= 0) { best = uint(bs); nopt = genOpts(b + oCand, ncand, best, b + oOpt); } }
+  slots[b + V_NOPT] = nopt; slots[b + V_CUR] = 0u; slots[b + V_BEST] = best;
+  sync();
+  return 1u + (ncand * ncand) / 2048u;
+}
+
+uint makeChild(uint l, uint k) {
+  if (l + 1u >= pc.LV) { err(4u, l); return NONE; }
+  loadLevel(l);
+  uint b = lvBase(l), cb = lvBase(l + 1u);
+  uint opk = slots[b + oOpt + k]; uint A = opk & 0xFFFFu, B = opk >> 16;
+  uint ncand = slots[b + V_NCAND];
+  if (gNS + 2u > MAXS || gNDel + 6u > MAXDEL) { err(8u, gNS); return NONE; }
+  uint n = addOrbit(A, b + oCand, ncand, cb + oCand);
+  if (B != 0xFFFFu) { if (!candB(B)) return NONE; n = addOrbit(B, cb + oCand, n, cb + oCand); }
+  uint best = slots[b + V_BEST]; if (!covClsB(best)) err(16u, best);
+  storeLevel(l + 1u, n);
+  return n;
+}
+
+bool doSplit(uint L) {
+  uint tot = 0u;
+  for (uint l = 0u; l <= L; l++) { uint b = lvBase(l); tot += slots[b + V_NOPT] - slots[b + V_CUR]; }
+  if (tot == 0u) return false;
+  uint p = 0u;
+  if (lane == 0u) { p = atomicAdd(ctl[C_CHILD], tot); if (p + tot > pc.childCap) { atomicAdd(ctl[C_CHILD], uint(-int(tot))); p = NONE; } }
+  p = subgroupBroadcastFirst(p);
+  if (p == NONE) return false;
+  uint childOff = C_DONEREC + pc.doneCap * 4u;
+  for (uint l = 0u; l <= L; l++) {
+    uint b = lvBase(l); uint cur = slots[b + V_CUR], nopt = slots[b + V_NOPT], ns = slots[b + V_NS];
+    for (uint k = cur + lane; k < nopt; k += 32u) {
+      uint opk = slots[b + oOpt + k]; uint A = opk & 0xFFFFu, B = opk >> 16;
+      uint r = childOff + (p + (k - cur)) * ITEMW;
+      ctl[r] = uint(gMinId); ctl[r + 1u] = (depth0 + l + 1u) | (ns << 8); ctl[r + 2u] = ns + (B != 0xFFFFu ? 2u : 1u); ctl[r + 3u] = itemId;
+      for (uint s = 0u; s < ns; s++) ctl[r + 4u + s] = slots[slotBase + H_SORB + s];
+      ctl[r + 4u + ns] = A; if (B != 0xFFFFu) ctl[r + 5u + ns] = B;
+    }
+    p += nopt - cur;
+  }
+  sync();
+  return true;
+}
+
+uint ncand0;
+bool initItem(uint it) {
+  uint ib = it * ITEMW;
+  int mn = int(items[ib]); depth0 = items[ib + 1u]; uint ns = items[ib + 2u]; itemId = items[ib + 3u];
+  gMinId = -1; gElems = 0u; gNS = 0u; gNDel = 0u;
+  for (uint i = lane; i < pc.WV; i += 32u) { sCovEl[i] = 0u; sDm[i] = 0u; }
+  for (uint i = lane; i < pc.WM; i += 32u) { sCovCls[i] = 0u; sCandBits[i] = 0u; }
+  for (uint i = lane; i < pc.modTot; i += 32u) sModcnt[i] = 0u;
+  sync();
+  uint b0 = lvBase(0u);
+  uint n = initC[0];
+  for (uint i = lane; i < n; i += 32u) { uint X = initC[1u + i]; slots[b0 + oCand + i] = X; atomicOr(sCandBits[X >> 5], 1u << (X & 31u)); }
+  sync();
+  if (ns > MAXS) { err(8u, ns); return false; }
+  for (uint s = 0u; s < ns; s++) {
+    if (s == pc.nForced && pc.useRatio != 0u) { gMinId = mn; n = ratioFilter(b0 + oCand, n); }
+    uint Z = items[ib + 4u + s];
+    if (!candB(Z)) return false;
+    n = addOrbit(Z, b0 + oCand, n, b0 + oCand);
+  }
+  storeLevel(0u, n);
+  ncand0 = n;
+  return true;
+}
+
+void main() {
+  lane = gl_LocalInvocationID.x; V = pc.v; M = pc.M;
+  oCovEl = V_MOD + pc.modTot; oCovCls = oCovEl + pc.WV; oDm = oCovCls + pc.WM; oCand = oDm + pc.WV; oOpt = oCand + M;
+  slotBase = gl_WorkGroupID.x * pc.slotW;
+  uint status = slots[slotBase + H_STATUS]; uint L = slots[slotBase + H_L];
+  itemId = slots[slotBase + H_ID]; depth0 = slots[slotBase + H_DEPTH0]; gMinId = int(slots[slotBase + H_MINID]);
+  nLo = slots[slotBase + H_NLO]; nHi = slots[slotBase + H_NHI];
+  sync();
+  uint work = 0u;
+  while (work < pc.budget) {
+    if (status == 0u) {
+      uint it = 0u; if (lane == 0u) it = atomicAdd(ctl[C_ITEM], 1u); it = subgroupBroadcastFirst(it);
+      if (it >= pc.nItems) break;
+      nLo = 0u; nHi = 0u;
+      if (!initItem(it)) { writeDone(0u); work += 4u; continue; }
+      status = 1u; L = 0u;
+      work += 4u + visitNode(0u, ncand0);
+    } else {
+      uint b = lvBase(L); uint cur = slots[b + V_CUR], nopt = slots[b + V_NOPT];
+      if (cur < nopt) {
+        slots[b + V_CUR] = cur + 1u;
+        uint n = makeChild(L, cur);
+        if (n != NONE) { L++; work += visitNode(L, n); } else work += 1u;
+      } else if (L == 0u) { writeDone(1u); status = 0u; }
+      else L--;
+    }
+    if (status == 1u && pc.itemBudget > 0u && (nHi > 0u || nLo >= pc.itemBudget)) { if (doSplit(L)) { writeDone(2u); status = 0u; } }
+    if (subgroupBroadcastFirst(ctl[C_ERR]) != 0u) break;
+  }
+  slots[slotBase + H_STATUS] = status; slots[slotBase + H_L] = L; slots[slotBase + H_ID] = itemId; slots[slotBase + H_DEPTH0] = depth0;
+  slots[slotBase + H_MINID] = uint(gMinId); slots[slotBase + H_NLO] = nLo; slots[slotBase + H_NHI] = nHi;
+  if (lane == 0u && status == 1u) atomicAdd(ctl[C_ACTIVE], 1u);
+}

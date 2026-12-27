@@ -1,0 +1,108 @@
+v=1407 q=37 mu=3 d=38 orbits=471 nW=66 mods=1
+done 0 0 nodes 10523 sols 0
+done 0 1 nodes 24192 sols 0
+done 0 2 nodes 34440 sols 0
+done 1 0 nodes 44698 sols 0
+done 1 1 nodes 57889 sols 0
+done 1 2 nodes 67386 sols 0
+done 2 0 nodes 76715 sols 0
+done 2 1 nodes 88500 sols 0
+done 2 2 nodes 97490 sols 0
+done 3 0 nodes 106799 sols 0
+done 3 1 nodes 118528 sols 0
+done 3 2 nodes 127445 sols 0
+done 4 0 nodes 135550 sols 0
+done 4 1 nodes 146652 sols 0
+done 4 2 nodes 154281 sols 0
+done 5 0 nodes 161250 sols 0
+done 5 1 nodes 170071 sols 0
+done 5 2 nodes 177493 sols 0
+done 6 0 nodes 184924 sols 0
+done 6 1 nodes 194740 sols 0
+done 6 2 nodes 201598 sols 0
+done 7 0 nodes 208612 sols 0
+done 7 1 nodes 218028 sols 0
+done 7 2 nodes 224330 sols 0
+done 8 0 nodes 231185 sols 0
+done 8 1 nodes 240379 sols 0
+done 8 2 nodes 246509 sols 0
+done 9 0 nodes 253164 sols 0
+done 9 1 nodes 261843 sols 0
+done 9 2 nodes 268158 sols 0
+done 10 0 nodes 274748 sols 0
+done 10 1 nodes 283508 sols 1
+done 10 2 nodes 289542 sols 1
+done 11 0 nodes 295076 sols 1
+done 11 1 nodes 302228 sols 1
+done 11 2 nodes 307734 sols 1
+done 12 0 nodes 312970 sols 1
+done 12 1 nodes 320262 sols 1
+done 12 2 nodes 325227 sols 1
+done 14 0 nodes 329422 sols 1
+done 14 1 nodes 335365 sols 1
+done 14 2 nodes 339510 sols 1
+done 15 0 nodes 343785 sols 1
+done 15 1 nodes 349672 sols 1
+done 15 2 nodes 354397 sols 1
+done 16 0 nodes 359058 sols 1
+done 17 0 nodes 363949 sols 1
+done 17 1 nodes 370426 sols 1
+done 17 2 nodes 374162 sols 1
+done 18 0 nodes 378395 sols 1
+done 18 1 nodes 384193 sols 1
+done 18 2 nodes 388016 sols 1
+done 19 0 nodes 392926 sols 1
+done 19 1 nodes 399641 sols 1
+done 19 2 nodes 403910 sols 1
+done 21 0 nodes 407517 sols 1
+done 21 1 nodes 412664 sols 1
+done 21 2 nodes 415472 sols 1
+done 24 0 nodes 419003 sols 1
+done 24 1 nodes 424239 sols 1
+done 24 2 nodes 427127 sols 1
+done 27 0 nodes 430145 sols 1
+done 27 1 nodes 434630 sols 1
+done 27 2 nodes 437298 sols 1
+done 28 0 nodes 440415 sols 1
+done 28 1 nodes 445313 sols 1
+done 28 2 nodes 448736 sols 1
+done 31 0 nodes 451958 sols 1
+done 31 1 nodes 456546 sols 1
+done 31 2 nodes 459715 sols 1
+done 33 0 nodes 462893 sols 1
+done 33 1 nodes 467752 sols 1
+done 33 2 nodes 470274 sols 1
+done 34 0 nodes 473528 sols 1
+done 34 1 nodes 478252 sols 1
+done 34 2 nodes 481295 sols 1
+done 36 0 nodes 484065 sols 1
+done 36 1 nodes 488421 sols 1
+done 36 2 nodes 491098 sols 1
+done 41 0 nodes 493877 sols 1
+done 41 1 nodes 498049 sols 1
+done 41 2 nodes 500447 sols 1
+done 43 0 nodes 503277 sols 1
+done 43 1 nodes 507314 sols 1
+done 43 2 nodes 509692 sols 1
+done 47 0 nodes 512436 sols 1
+done 47 1 nodes 516575 sols 1
+done 47 2 nodes 519277 sols 1
+done 48 0 nodes 522205 sols 1
+done 50 0 nodes 525061 sols 1
+done 50 1 nodes 529327 sols 1
+done 50 2 nodes 531803 sols 1
+done 56 0 nodes 534567 sols 1
+done 56 1 nodes 538841 sols 1
+done 56 2 nodes 541227 sols 1
+finished nodes 541227 solutions 1
+hist 0 33
+hist 1 95
+hist 2 24887
+hist 3 346454
+hist 4 165220
+hist 5 4533
+hist 6 1
+hist 7 1
+hist 8 1
+hist 9 1
+hist 10 1

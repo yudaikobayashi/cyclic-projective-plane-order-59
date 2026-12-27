@@ -1,0 +1,8 @@
+v=3541 q=59 mu=3 d=60 orbits=1181 nW=1180 mods=0
+finished paths 300 dead 87 nodes 557167 solutions 0
+hist 2 125
+hist 3 19729
+hist 4 227150
+hist 5 255377
+hist 6 54583
+hist 7 203

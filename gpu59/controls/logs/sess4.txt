@@ -1,0 +1,43 @@
+locked
+-- run 1
+STOPPED wall 0.1 s gpu 0.1 s dispatches 6 nodes(this run) 166040 = 1.787e+06 nodes/s (gpu time), 1.244e+06 nodes/s (wall)
+items done 17467 (dead 6368) split 168, nodes in finished items (all runs) 156790, solutions this run 1
+-- run 2
+journal: 17467 done (6368 dead), 168 split, nodes in done items 156790, items now 55589
+STOPPED wall 0.1 s gpu 0.1 s dispatches 6 nodes(this run) 208698 = 2.262e+06 nodes/s (gpu time), 1.669e+06 nodes/s (wall)
+items done 36644 (dead 13307) split 349, nodes in finished items (all runs) 356686, solutions this run 0
+-- run 3
+journal: 36644 done (13307 dead), 349 split, nodes in done items 356686, items now 77247
+STOPPED wall 0.2 s gpu 0.1 s dispatches 7 nodes(this run) 172875 = 1.351e+06 nodes/s (gpu time), 7.613e+05 nodes/s (wall)
+items done 101976 (dead 46500) split 553, nodes in finished items (all runs) 529561, solutions this run 0
+-- run 4
+journal: 101976 done (46500 dead), 553 split, nodes in done items 529561, items now 110998
+FINISHED wall 0.0 s gpu 0.0 s dispatches 3 nodes(this run) 6090 = 5.046e+05 nodes/s (gpu time), 3.088e+05 nodes/s (wall)
+items done 110445 (dead 51141) split 553, nodes in finished items (all runs) 535651, solutions this run 0
+-- run 5
+journal: 110445 done (51141 dead), 553 split, nodes in done items 535651, items now 110998
+nothing to do
+-- run 6
+journal: 110445 done (51141 dead), 553 split, nodes in done items 535651, items now 110998
+nothing to do
+Traceback (most recent call last):
+  File "gpu59\check.py", line 17, in <module>
+    missing = len(set(range(total)) - set(done)); assert all(i < total for i in done)
+                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+FINISHED wall 9.7 s gpu 8.2 s dispatches 278 nodes(this run) 52132591 = 6.321e+06 nodes/s (gpu time), 5.360e+06 nodes/s (wall)
+items done 522806 (dead 199835) split 525, nodes in finished items (all runs) 52132591, solutions this run 1
+hist 1 56601
+hist 2 5918592
+hist 3 30000238
+hist 4 14744667
+hist 5 1409716
+hist 6 2773
+hist 7 1
+hist 8 1
+hist 9 1
+hist 10 1
+items 523331 (roots 80383), recorded 523331, missing 0, splits 525, incomplete lines 0
+nodes: root 283 + items 52132591 = 52132874
+COMPLETE
+released
